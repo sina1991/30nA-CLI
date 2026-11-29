@@ -40,7 +40,7 @@ cat /etc/30na/web/password
 
 | صفحه | گزارش | تغییر |
 |---|---|---|
-| Dashboard | نام میزبان، OS، Kernel، Uptime، CPU، RAM، Disk و IP رابط‌ها | — |
+| Dashboard | سیستم، IP رابط‌ها، Hostهای ثبت‌شده، تونل‌های آماده، پورت‌ها، سرویس‌های فعال و وضعیت ربات | — |
 | Tunnels | Source، Destination، Mode، State و جزئیات JSON | افزودن Forward یا Reverse، شروع، توقف، Restart و حذف تونل پایدار. تونل موقت امکان توقف دارد. |
 | Ports | پورت، پروتکل، Bind، سرویس و مقصد در صورت تطبیق | — |
 | Hosts | ID و آدرس میزبان | افزودن با کلید SSH مدیریت موجود و حذف Host |

@@ -148,6 +148,101 @@ function serviceActions(record, controls) {
     }
 }
 
+function hostRows(output) {
+    return output.trim().split("\n").filter(Boolean).map(line => {
+        const [id, type, address, ...interfaces] = line.trim().split(/\s+/);
+        return {id, type, address, interfaces: interfaces.join(" ")};
+    });
+}
+
+function serviceRows(output) {
+    return output.trim().split("\n").filter(Boolean).flatMap(line => {
+        const [unit, load, active, sub] = line.trim().replace(/^●\s+/, "").split(/\s+/);
+        return unit.endsWith(".service") ? [{unit, load, active, sub}] : [];
+    });
+}
+
+function dashboardCard(container, title, target, result, rows, headers, cells) {
+    const card = node("section");
+    card.className = "dashboard-card";
+    const heading = node("div");
+    heading.className = "card-heading";
+    heading.append(node("h2", result ? title + " · " + rows.length : title));
+    button("Open", () => load(target), heading);
+    card.append(heading);
+    if (!result) {
+        card.append(node("p", "Status unavailable."));
+    } else if (!rows.length) {
+        card.append(node("p", "No entries."));
+    } else {
+        const wrap = node("div");
+        wrap.className = "table-wrap";
+        const grid = node("table");
+        const head = node("thead");
+        const labels = node("tr");
+        for (const label of headers) labels.append(node("th", label));
+        head.append(labels);
+        const body = node("tbody");
+        for (const value of rows) {
+            const line = node("tr");
+            for (const cell of cells(value)) line.append(node("td", cell ?? "—"));
+            body.append(line);
+        }
+        grid.append(head, body);
+        wrap.append(grid);
+        card.append(wrap);
+    }
+    container.append(card);
+}
+
+function renderDashboard(results) {
+    const content = $("content");
+    content.replaceChildren();
+    const {system, hosts, tunnels, ports, services, telegram} = results;
+    const fields = node("dl");
+    if (system?.code === 0) {
+        const values = system.output.trim().split("\n");
+        $("host").textContent = values[0] || "";
+        ["Hostname", "OS", "Kernel", "Uptime", "CPU", "RAM", "Disk", "Interface IPs"].forEach((key, i) =>
+            fields.append(node("dt", key), node("dd", values[i] || "—")));
+    } else {
+        fields.append(node("dt", "System"), node("dd", "Status unavailable."));
+    }
+    content.append(fields);
+    const cards = node("div");
+    cards.className = "dashboard-grid";
+    const parsed = (result, parse) => {
+        if (result?.code !== 0 || result.truncated) return null;
+        try {
+            return parse(result.output);
+        } catch {
+            return null;
+        }
+    };
+    const hostList = parsed(hosts, hostRows);
+    const readyTunnels = parsed(tunnels, output => JSON.parse(output).filter(row => row.state === "ready"));
+    const listeningPorts = parsed(ports, JSON.parse);
+    const activeServices = parsed(services, output => serviceRows(output).filter(row => row.active === "active"));
+    dashboardCard(cards, "Registered hosts", "hosts", hostList, hostList ?? [],
+        ["ID", "Type", "Address"], row => [row.id, row.type, row.address]);
+    dashboardCard(cards, "Ready tunnels", "tunnels", readyTunnels, readyTunnels ?? [],
+        ["Source", "Destination", "Mode"], row => [row.source, row.destination, row.mode]);
+    dashboardCard(cards, "Listening and bound ports", "ports", listeningPorts, listeningPorts ?? [],
+        ["Port", "Protocol", "Bind", "Service"], row => [row.port, row.protocol, row.address, row.name]);
+    dashboardCard(cards, "Active services", "services", activeServices, activeServices ?? [],
+        ["Unit", "State"], row => [row.unit, row.sub]);
+    const bot = node("section");
+    bot.className = "dashboard-card";
+    const heading = node("div");
+    heading.className = "card-heading";
+    heading.append(node("h2", "Telegram"));
+    button("Open", () => load("telegram"), heading);
+    const state = telegram?.output.match(/^\s*Active:\s*(.+)$/m)?.[1];
+    bot.append(heading, node("p", state || "Status unavailable."));
+    cards.append(bot);
+    content.append(cards);
+}
+
 function render(target, result, secondary) {
     const content = $("content");
     content.replaceChildren();
@@ -171,10 +266,7 @@ function render(target, result, secondary) {
         table(content, ["Port", "Protocol", "Bind", "Service", "Destination"], JSON.parse(result.output),
             row => [row.port, row.protocol, row.address, row.name, row.destination]);
     } else if (target === "hosts") {
-        const rows = result.output.trim().split("\n").filter(Boolean).map(line => {
-            const [id, type, address, ...interfaces] = line.split(/\s+/);
-            return {id, type, address, interfaces: interfaces.join(" ")};
-        });
+        const rows = hostRows(result.output);
         const toolbar = table(content, ["ID", "Type", "Address"], rows, row => [row.id, row.type, row.address],
             (row, controls) => {
                 if (row.type === "REMOTE") button("Remove", () => form("Remove host", row.address,
@@ -183,10 +275,7 @@ function render(target, result, secondary) {
         button("Add host", () => form("Add host", "The remote must already accept the management SSH key.",
             "host-add", {}, [["address", "Domain or IP"]]), toolbar);
     } else if (target === "services") {
-        const rows = result.output.trim().split("\n").filter(Boolean).flatMap(line => {
-            const [unit, load, active, sub] = line.trim().replace(/^●\s+/, "").split(/\s+/);
-            return unit.endsWith(".service") ? [{unit, load, active, sub}] : [];
-        });
+        const rows = serviceRows(result.output);
         table(content, ["Unit", "Load", "Active", "State"], rows, row => [row.unit, row.load, row.active, row.sub], serviceActions);
     } else if (target === "telegram") {
         for (const [title, unit, status] of [
@@ -198,13 +287,6 @@ function render(target, result, secondary) {
             serviceActions({unit}, controls);
             content.append(node("h2", title), node("pre", commandOutput(status)), controls);
         }
-    } else {
-        const values = result.output.trim().split("\n");
-        $("host").textContent = values[0] || "";
-        const fields = node("dl");
-        ["Hostname", "OS", "Kernel", "Uptime", "CPU", "RAM", "Disk", "Interface IPs"].forEach((key, i) =>
-            fields.append(node("dt", key), node("dd", values[i] || "—")));
-        content.append(fields);
     }
 }
 
@@ -220,10 +302,19 @@ async function load(target) {
         else item.removeAttribute("aria-current");
     }
     try {
-        const [result, secondary] = await Promise.all(
-            target === "telegram" ? [api(target), api("telegram-tunnel")] : [api(target)]);
-        if (ticket !== generation) return;
-        render(target, result, secondary);
+        if (target === "system") {
+            const keys = Object.keys(pages);
+            const results = await Promise.allSettled(keys.map(key => api(key)));
+            if (ticket !== generation) return;
+            renderDashboard(Object.fromEntries(keys.map((key, index) => [
+                key, results[index].status === "fulfilled" ? results[index].value : null
+            ])));
+        } else {
+            const [result, secondary] = await Promise.all(
+                target === "telegram" ? [api(target), api("telegram-tunnel")] : [api(target)]);
+            if (ticket !== generation) return;
+            render(target, result, secondary);
+        }
         $("notice").textContent = "Updated " + new Date().toLocaleTimeString();
     } catch (error) {
         if (ticket === generation) $("notice").textContent = error.message;

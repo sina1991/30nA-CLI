@@ -38,3 +38,14 @@ dialog .actions { justify-content: end; margin: 18px 0 0; }
   nav { display: flex; overflow-x: auto; }
   nav button { white-space: nowrap; }
 }
+
+.dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.dashboard-card { min-width: 0; padding: 15px; background: #151d28; border: 1px solid #2b3849; border-radius: 9px; }
+.card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.card-heading h2 { font-size: 16px; }
+.dashboard-card .table-wrap { max-height: 340px; }
+.dashboard-card th { position: sticky; top: 0; background: #1b2636; }
+.dashboard-card td, .dashboard-card th { padding: 8px 10px; }
+@media (max-width: 950px) {
+  .dashboard-grid { grid-template-columns: 1fr; }
+}
