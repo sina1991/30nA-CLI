@@ -1,5 +1,7 @@
 # 30nA-CLI — agent entry point
 
+Start with [Main handoff and operator guide](docs/MAIN_HANDOFF.md) for a self-contained project overview, supported commands, and verification evidence.
+
 Read this file first. Do not reload old chat transcripts or the entire repository. This repository is the source of truth; never depend on agent-management-system-v2. GitHub Connector is allowed. The owner may delegate architecture, execution, review and merge authority to one agent; otherwise Alpha owns architecture/acceptance, Manager plans, Technical implements/tests. Do not claim another agent ran a command unless there is evidence.
 
 ## Start every task
