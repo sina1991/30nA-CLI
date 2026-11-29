@@ -155,7 +155,7 @@ class TunnelTests(unittest.TestCase):
         self.assertIn("-L", args)
         self.assertIn(self.host, args)
         self.assertIn("ExitOnForwardFailure=yes", args)
-        listing = self.cli("-tunnel", "-list").stdout
+        listing = self.cli("-tunnel", "-list", "-FULL").stdout
         self.assertIn(item["id"], listing)
         self.assertIn("state=ready", listing)
         self.cli("-tunnel", "-stop", "-id", item["id"])
@@ -243,7 +243,7 @@ class TunnelTests(unittest.TestCase):
         item = self.wait_state(token, "failed")
         self.assertEqual(item["reason"], "authentication_failed")
         self.assertFalse(running(item["pid"]))
-        self.assertIn("reason=authentication_failed", self.cli("-tunnel", "-list").stdout)
+        self.assertIn("reason=authentication_failed", self.cli("-tunnel", "-list", "-FULL").stdout)
         self.cli("-tunnel", "-stop", "-id", token)
         self.assertEqual(self.tunnels(), [])
 
@@ -509,7 +509,7 @@ class TunnelTests(unittest.TestCase):
                           "-remote-ip/domain", self.host, "-remote-port", "443")
         token = result.stdout.split()[0].split("=")[1]
         self.wait_state(token, "ready")
-        line = self.cli("-tunnel", "-list").stdout
+        line = self.cli("-tunnel", "-list", "-FULL").stdout
         self.assertIn("local_id=1 local=127.0.0.1:" + str(listen), line)
         self.assertIn("remote_id=2 remote=" + self.host + ":443", line)
         self.assertNotIn("target=", line)

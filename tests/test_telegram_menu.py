@@ -25,7 +25,7 @@ class TelegramMenuTests(unittest.TestCase):
     def test_start_has_usable_buttons(self):
         self.message("/start")
         markup = json.loads(self.request.call_args.kwargs["reply_markup"])
-        self.assertEqual(markup["inline_keyboard"][0][0]["callback_data"], "system")
+        self.assertEqual(markup["inline_keyboard"][0][0]["callback_data"], "ip")
 
     def test_callback_requires_owner(self):
         self.click("ip", sender=43)
@@ -52,3 +52,14 @@ class TelegramMenuTests(unittest.TestCase):
         self.click("calc_add")
         self.message("10 20")
         output.assert_called_once_with(("-calc", "-add", "10", "20"))
+
+    @patch("thirtyna.telegram_menu.cli_output", return_value="listeners")
+    def test_legacy_section_button_returns_result_with_full_keyboard(self, output):
+        self.click("tunnels")
+        output.assert_called_once_with(("-tunnel", "-list"))
+        result = self.request.call_args.kwargs
+        self.assertEqual(result["text"], "listeners")
+        markup = json.loads(result["reply_markup"])
+        keys = {button["callback_data"] for row in markup["inline_keyboard"] for button in row}
+        self.assertTrue({"ip", "port_list", "tunnel_list", "calc_add", "help"} <= keys)
+        self.assertNotIn("home", keys)

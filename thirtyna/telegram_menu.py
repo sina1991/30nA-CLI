@@ -7,27 +7,18 @@ import sys
 from pathlib import Path
 
 
-SECTIONS = {
-    "home": ("مدیریت سرور", (
-        ("وضعیت سرور", "system"), ("میزبان‌ها", "hosts"),
-        ("تونل‌های SSH", "tunnels"), ("مسیرهای تلگرام", "routes"),
-        ("سرویس‌ها و پورت‌ها", "services"), ("تست پروفایل‌ها", "profiles"),
-        ("ماشین‌حساب", "calculator"), ("راهنما", "help"),
-    )),
-    "system": ("وضعیت سرور", (("IP عمومی", "ip"), ("اطلاعات سیستم", "sys_info"))),
-    "hosts": ("میزبان‌ها", (("فهرست میزبان‌ها", "host_list"),)),
-    "tunnels": ("تونل‌های SSH", (("فهرست تونل‌ها", "tunnel_list"),)),
-    "routes": ("مسیرهای تلگرام", (("مسیر فعال و پورت‌ها", "show"),)),
-    "services": ("سرویس‌ها و پورت‌ها", (
-        ("سرویس‌های فعال", "service_active"), ("پورت‌های شنونده", "port_list"),
-    )),
-    "profiles": ("تست پروفایل‌ها", (("فهرست‌های کیفیت", "profile_lists"),)),
-    "calculator": ("ماشین‌حساب", (
-        ("جمع", "calc_add"), ("تفریق", "calc_sub"),
-        ("ضرب", "calc_mul"), ("تقسیم", "calc_div"),
-    )),
-    "help": ("دستورها", ()),
-}
+MAIN_BUTTONS = (
+    ("IP عمومی", "ip"), ("اطلاعات سیستم", "sys_info"),
+    ("میزبان‌ها", "host_list"), ("تونل‌های SSH", "tunnel_list"),
+    ("مسیرهای تلگرام", "show"), ("سرویس‌های فعال", "service_active"),
+    ("پورت‌های شنونده", "port_list"), ("فهرست‌های کیفیت", "profile_lists"),
+    ("جمع", "calc_add"), ("تفریق", "calc_sub"),
+    ("ضرب", "calc_mul"), ("تقسیم", "calc_div"), ("راهنما", "help"),
+)
+
+# Map buttons in previously sent messages to their direct replacement.
+OLD_BUTTONS = {"system": "sys_info", "hosts": "host_list", "tunnels": "tunnel_list",
+               "routes": "show", "services": "service_active", "profiles": "profile_lists"}
 
 COMMANDS = {
     "sys_info": ("-sys", "-hostname", "-os", "-kernel", "-uptime", "-cpu", "-ram", "-disk"),
@@ -77,23 +68,17 @@ class Menu:
 
     def send(self, port, text, buttons=()):
         self.request(port, "sendMessage", self.token, chat_id=self.owner, text=text,
-                     reply_markup=json.dumps(keyboard(buttons), ensure_ascii=False))
-
-    def render(self, port, key):
-        title, buttons = SECTIONS[key]
-        if key == "home":
-            title = f"{title} · {socket.gethostname()}\nمسیر فعال: {self.label(port)}"
-        elif key == "help":
-            title += "\n/menu · /ip · /show · /cancel\n\n" + "\n".join(
-                "/cli " + " ".join(args) for args in (*COMMANDS.values(), ("-calc", "-add", "10", "20"))
-            )
-        if key != "home":
-            buttons = (*buttons, ("منوی اصلی", "home"))
-        self.send(port, title, buttons)
+                     reply_markup=json.dumps(keyboard((*buttons, *MAIN_BUTTONS)), ensure_ascii=False))
 
     def action(self, port, key):
-        if key in SECTIONS:
-            self.render(port, key)
+        key = OLD_BUTTONS.get(key, key)
+        if key in ("home", "calculator"):
+            self.send(port, f"مدیریت سرور · {socket.gethostname()}\nمسیر فعال: {self.label(port)}")
+        elif key == "help":
+            commands = (*COMMANDS.values(), ("-calc", "-add", "10", "20"))
+            self.send(port, "دستورها\n/menu · /ip · /show · /cancel\n\n" + "\n".join(
+                "/cli " + " ".join(args) for args in commands
+            ))
         elif key == "ip":
             self.send(port, self.public_ip())
         elif key == "show":
@@ -101,19 +86,18 @@ class Menu:
                 ("● " if candidate == port else "○ ") + self.label(candidate)
                 for candidate in self.routes
             ]
-            self.send(port, "مسیر فعلی و مسیرهای تنظیم‌شده\n" + "\n".join(routes),
-                      (("بازگشت", "routes"), ("منوی اصلی", "home")))
+            self.send(port, "مسیر فعلی و مسیرهای تنظیم‌شده\n" + "\n".join(routes))
         elif key in COMMANDS or key == "local_ip":
             args = COMMANDS[key] if key in COMMANDS else ("-sys", "-ip")
-            self.send(port, cli_output(args), (("منوی اصلی", "home"),))
+            self.send(port, cli_output(args))
         elif key.startswith("calc_") and key[5:] in ("add", "sub", "mul", "div"):
             self.pending_calculation = "-" + key[5:]
             self.send(port, "دو عدد را با فاصله بفرست. نمونه 10 20",
                       (("لغو", "cancel"),))
         elif key == "cancel":
-            self.send(port, "عملیات لغو شد.", (("منوی اصلی", "home"),))
+            self.send(port, "عملیات لغو شد.")
         else:
-            self.send(port, "این گزینه در دسترس نیست.", (("منوی اصلی", "home"),))
+            self.send(port, "این گزینه در دسترس نیست.")
 
     def owned(self, message, sender):
         chat = message.get("chat", {})
@@ -151,9 +135,9 @@ class Menu:
             elif (len(args) == 4 and args[0] == "-calc"
                   and args[1] in ("-add", "-sub", "-mul", "-div")
                   and all(NUMBER.fullmatch(value) for value in args[2:])):
-                self.send(port, cli_output(args), (("بازگشت", "calculator"),))
+                self.send(port, cli_output(args))
             else:
-                self.send(port, "این دستور در رابط تلگرام در دسترس نیست.", (("راهنما", "help"),))
+                self.send(port, "این دستور در رابط تلگرام در دسترس نیست.")
             return
         if self.pending_calculation:
             if len(text) != 2 or not all(NUMBER.fullmatch(value) for value in text):
@@ -161,6 +145,6 @@ class Menu:
                 return
             output = cli_output(("-calc", self.pending_calculation, *text))
             self.pending_calculation = None
-            self.send(port, output, (("بازگشت", "calculator"), ("منوی اصلی", "home")))
+            self.send(port, output)
             return
-        self.send(port, "برای دیدن گزینه‌ها /menu را بفرست.", (("منوی اصلی", "home"),))
+        self.send(port, "برای دیدن گزینه‌ها /menu را بفرست.")

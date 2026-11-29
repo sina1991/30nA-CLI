@@ -4,6 +4,7 @@ import ipaddress
 from thirtyna.address import host_address, is_domain
 
 from thirtyna.core import UsageError, parser
+from thirtyna.report import add_format_options, endpoint as endpoint_label, render
 from thirtyna.runtime.service import control, request
 
 SWITCH = "-tunnel"
@@ -27,13 +28,50 @@ def address(value):
         raise UsageError("Invalid IP address") from exc
 
 
-def endpoint_label(host, number):
-    return f'[{host}]:{number}' if ":" in host else f"{host}:{number}"
-
-
 def describe_endpoints(row):
     return ("local_id=1 local=" + endpoint_label(row["local"], row["local_port"]) +
             " remote_id=" + str(row["remote_id"]) + " remote=" + endpoint_label(row["host"], row["remote_port"]))
+
+
+def report_row(row):
+    from thirtyna.two_vps import unit
+    item = row.copy()
+    if row.get("remote_id") is None:
+        local = endpoint_label(row.get("bind", "127.0.0.1"), row["listen"])
+        remote = endpoint_label(row["target"], row["target_port"])
+        if row["mode"] == "reverse":
+            local = endpoint_label(row["host"], row["listen"])
+    else:
+        local = endpoint_label(row["local"], row["local_port"])
+        remote = endpoint_label(row["host"], row["remote_port"])
+        if row["mode"] == "reverse" and row.get("engine") != "two-vps":
+            local, remote = remote, local
+    item.update(source=local, destination=remote)
+    if row.get("engine") in ("two-vps", "systemd-forward"):
+        item.update(unit=unit(row), persistent=True)
+    return item
+
+
+def compact_row(row):
+    return f"30na-tunnel {row['mode']} {row['source']} → {row['destination']} state={row['state']}"
+
+
+def full_row(row):
+    if row.get("remote_id") is not None:
+        line = "{id} {mode} ".format(**row) + describe_endpoints(row) + " pid={pid} state={state}".format(**row)
+    else:
+        line = "{id} {mode} {host} {listen} {target}:{target_port} pid={pid} state={state}".format(**row)
+    if row.get("engine") == "two-vps":
+        line += " ssh_client=remote unit=" + row["unit"] + " persistent=yes"
+    elif row.get("engine") == "systemd-forward":
+        line += " ssh_client=local unit=" + row["unit"] + " persistent=yes"
+    elif row.get("remote_id") is not None and row["mode"] == "reverse":
+        line += " legacy_topology=yes"
+    if row.get("reason"):
+        line += " reason=" + row["reason"]
+    if row.get("restore"):
+        line += " restore=on"
+    return line
 
 
 def run(argv):
@@ -64,7 +102,10 @@ def run(argv):
     cli.add_argument("-id", metavar="ID", help="Local ID 1 for start; tunnel ID for stop")
     cli.add_argument("-restore", action="store_true", help="Opt in to worker-crash restoration")
     cli.add_argument("-persistent", action="store_true", help="Run numbered Forward as a boot-enabled systemd service")
+    add_format_options(cli)
     args = cli.parse_args(argv)
+    if args.format != "compact" and not args.list:
+        raise UsageError("-FULL and -json require -list")
     if args.persistent and (not args.forward or args.remote_id is None or args.restore):
         raise UsageError("Use -persistent with -forward -remote-id ID and omit -restore")
     if args.discover:
@@ -166,22 +207,8 @@ def run(argv):
         print("30na: " + agent["recovery_warning"], file=sys.stderr)
     result = request(agent, operation, parameters)["value"]
     if operation == "list":
-        for row in [*result, *persistent_forward.list_rows(), *two_vps.list_rows()]:
-            if row.get("remote_id") is not None:
-                line = "{id} {mode} ".format(**row) + describe_endpoints(row) + " pid={pid} state={state}".format(**row)
-            else:
-                line = "{id} {mode} {host} {listen} {target}:{target_port} pid={pid} state={state}".format(**row)
-            if row.get("engine") == "two-vps":
-                line += " ssh_client=remote unit=" + two_vps.unit(row) + " persistent=yes"
-            elif row.get("engine") == "systemd-forward":
-                line += " ssh_client=local unit=" + two_vps.unit(row) + " persistent=yes"
-            elif row.get("remote_id") is not None and row["mode"] == "reverse":
-                line += " legacy_topology=yes"
-            if row.get("reason"):
-                line += " reason=" + row["reason"]
-            if row.get("restore"):
-                line += " restore=on"
-            print(line)
+        rows = [report_row(row) for row in [*result, *persistent_forward.list_rows(), *two_vps.list_rows()]]
+        render(rows, args.format, compact_row, full_row)
     elif operation == "start":
         print("id={id} pid={pid} state={state}".format(**result) +
               (" restore=on" if result.get("restore") else ""))

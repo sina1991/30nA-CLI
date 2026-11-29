@@ -136,7 +136,7 @@ Host 127.0.0.1 ssh.example.test
     def wait_state(self, token, state):
         deadline = time.monotonic() + 14
         while time.monotonic() < deadline:
-            listing = self.cli("-tunnel", "-list").stdout
+            listing = self.cli("-tunnel", "-list", "-FULL").stdout
             for line in listing.splitlines():
                 if line.startswith(token + " "):
                     if "state=" + state in line:
@@ -219,7 +219,7 @@ Host 127.0.0.1 ssh.example.test
             os.kill(worker, signal.SIGKILL)
             deadline = time.monotonic() + 14
             while time.monotonic() < deadline:
-                listing = self.cli("-tunnel", "-list").stdout
+                listing = self.cli("-tunnel", "-list", "-FULL").stdout
                 if token in listing and "state=failed" in listing:
                     self.fail(listing)
                 if token in listing and "state=ready" in listing and old_pid not in listing:
