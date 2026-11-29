@@ -32,7 +32,7 @@ class TelegramMenuTests(unittest.TestCase):
         self.request.assert_not_called()
         self.click("ip")
         self.assertEqual(self.request.call_args_list[0].args[1], "answerCallbackQuery")
-        self.assertEqual(self.request.call_args.kwargs["text"], "192.0.2.10")
+        self.assertIn("IPv4 خروجی اینترنت (ipify): 192.0.2.10", self.request.call_args.kwargs["text"])
 
     def test_show_reports_active_path(self):
         self.message("/show")
@@ -58,8 +58,21 @@ class TelegramMenuTests(unittest.TestCase):
         self.click("tunnels")
         output.assert_called_once_with(("-tunnel", "-list"))
         result = self.request.call_args.kwargs
-        self.assertEqual(result["text"], "listeners")
+        self.assertIn("<pre>listeners</pre>", result["text"])
         markup = json.loads(result["reply_markup"])
         keys = {button["callback_data"] for row in markup["inline_keyboard"] for button in row}
         self.assertTrue({"ip", "port_list", "tunnel_list", "calc_add", "help"} <= keys)
         self.assertNotIn("home", keys)
+
+    @patch("thirtyna.telegram_menu.local_addresses", return_value=["192.0.2.20", "2001:db8::1"])
+    def test_ip_labels_assigned_addresses_and_egress(self, addresses):
+        self.message("/ip")
+        result = self.request.call_args.kwargs
+        self.assertEqual(result["parse_mode"], "HTML")
+        self.assertIn("IPv4 رابط‌های سرور: 192.0.2.20", result["text"])
+        self.assertIn("IPv4 خروجی اینترنت (ipify): 192.0.2.10", result["text"])
+
+    @patch("thirtyna.telegram_menu.cli_output", return_value="A < B & C")
+    def test_report_escapes_cli_output(self, output):
+        self.click("port_list")
+        self.assertIn("<pre>A &lt; B &amp; C</pre>", self.request.call_args.kwargs["text"])

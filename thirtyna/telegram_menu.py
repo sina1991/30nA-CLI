@@ -1,4 +1,6 @@
 """Owner-only Telegram menus and the corresponding text commands."""
+from html import escape
+import ipaddress
 import json
 import re
 import socket
@@ -6,12 +8,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+from thirtyna.agents.sysinfo import local_addresses
+
 
 MAIN_BUTTONS = (
-    ("IP عمومی", "ip"), ("اطلاعات سیستم", "sys_info"),
-    ("میزبان‌ها", "host_list"), ("تونل‌های SSH", "tunnel_list"),
+    ("🌐 آدرس‌های IP", "ip"), ("اطلاعات سیستم", "sys_info"),
+    ("میزبان‌ها", "host_list"), ("🔀 تونل‌های SSH", "tunnel_list"),
     ("مسیرهای تلگرام", "show"), ("سرویس‌های فعال", "service_active"),
-    ("پورت‌های شنونده", "port_list"), ("فهرست‌های کیفیت", "profile_lists"),
+    ("🔌 پورت‌های شنونده", "port_list"), ("فهرست‌های کیفیت", "profile_lists"),
     ("جمع", "calc_add"), ("تفریق", "calc_sub"),
     ("ضرب", "calc_mul"), ("تقسیم", "calc_div"), ("راهنما", "help"),
 )
@@ -66,8 +70,14 @@ class Menu:
         self.label = label
         self.pending_calculation = None
 
-    def send(self, port, text, buttons=()):
-        self.request(port, "sendMessage", self.token, chat_id=self.owner, text=text,
+    def send(self, port, text, buttons=(), *, title=None, report=False):
+        content = escape(text)
+        if report:
+            content = f"<pre>{content}</pre>"
+        if title:
+            content = f"<b>{escape(title)}</b>\n\n{content}"
+        self.request(port, "sendMessage", self.token, chat_id=self.owner, text=content,
+                     parse_mode="HTML",
                      reply_markup=json.dumps(keyboard((*buttons, *MAIN_BUTTONS)), ensure_ascii=False))
 
     def action(self, port, key):
@@ -80,16 +90,26 @@ class Menu:
                 "/cli " + " ".join(args) for args in commands
             ))
         elif key == "ip":
-            self.send(port, self.public_ip())
+            try:
+                assigned = [address for address in local_addresses()
+                            if ipaddress.ip_address(address).version == 4]
+            except RuntimeError:
+                assigned = []
+            interfaces = "، ".join(assigned) or "در دسترس نیست"
+            self.send(port, f"میزبان: {socket.gethostname()}\n"
+                      f"IPv4 رابط‌های سرور: {interfaces}\n"
+                      f"IPv4 خروجی اینترنت (ipify): {self.public_ip()}\n"
+                      f"مسیر تلگرام: {self.label(port)}", title="🌐 آدرس‌های IP")
         elif key == "show":
             routes = [
                 ("● " if candidate == port else "○ ") + self.label(candidate)
                 for candidate in self.routes
             ]
-            self.send(port, "مسیر فعلی و مسیرهای تنظیم‌شده\n" + "\n".join(routes))
+            self.send(port, "\n".join(routes), title="🔀 مسیرهای تلگرام")
         elif key in COMMANDS or key == "local_ip":
             args = COMMANDS[key] if key in COMMANDS else ("-sys", "-ip")
-            self.send(port, cli_output(args))
+            title = next((name for name, action in MAIN_BUTTONS if action == key), "آدرس‌های محلی")
+            self.send(port, cli_output(args), title=title, report=True)
         elif key.startswith("calc_") and key[5:] in ("add", "sub", "mul", "div"):
             self.pending_calculation = "-" + key[5:]
             self.send(port, "دو عدد را با فاصله بفرست. نمونه 10 20",
