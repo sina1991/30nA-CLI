@@ -1,5 +1,5 @@
 """Inspect sockets; emergency release requires an explicitly identified owner."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import os
 from pathlib import Path
 import re
@@ -8,6 +8,7 @@ import subprocess
 import time
 
 from thirtyna.core import UsageError, parser
+from thirtyna.report import add_format_options, endpoint, render
 
 SWITCH = "-port"
 NAME = "Port Management Agent"
@@ -24,6 +25,38 @@ class Endpoint:
 
     def line(self):
         return f"{self.protocol} {self.state} {self.address} port={self.port} unit={self.unit} owner={self.owner}"
+
+
+def report_row(row):
+    units = row.unit.split(",") if row.unit != "?" else []
+    names = [re.sub(r"^30na-tunnel-[0-9a-f]{24}$", "30na-tunnel", unit.removesuffix(".service"))
+             for unit in units]
+    owners = re.findall(r'\("([^"]+)",pid=', row.owner)
+    name = ",".join(dict.fromkeys(names or owners)) or "unknown"
+    return dict(asdict(row), name=name, listener=endpoint(row.address, row.port))
+
+
+def managed_listeners(rows):
+    from thirtyna import persistent_forward, two_vps
+
+    observed = {(row.address, row.port, pid) for row in rows if row.protocol == "tcp"
+                for pid in owner_pids(row)}
+    if not observed:
+        return {}
+    try:
+        tunnels = [*persistent_forward.list_rows(), *two_vps.list_rows()]
+    except (OSError, RuntimeError, ValueError):
+        return {}
+    return {
+        (row["local"], row["local_port"], row["pid"]): endpoint(row["host"], row["remote_port"])
+        for row in tunnels if row["state"] == "ready"
+        and (row["local"], row["local_port"], row["pid"]) in observed
+    }
+
+
+def compact_row(row):
+    destination = f" → {row['destination']}" if row.get("destination") else ""
+    return f"{row['protocol']} {row['name']} {row['listener']}{destination}"
 
 
 def service_unit(pid):
@@ -258,7 +291,10 @@ def run(argv):
     proto = cli.add_mutually_exclusive_group()
     proto.add_argument("-tcp", dest="protocol", action="store_const", const="tcp")
     proto.add_argument("-udp", dest="protocol", action="store_const", const="udp")
+    add_format_options(cli)
     args = cli.parse_args(argv)
+    if args.format != "compact" and args.operation not in ("list", "all"):
+        raise UsageError("-FULL and -json require -list or -all")
     if args.force is not None:
         if not 1 <= args.force <= 65535 or not args.protocol:
             raise UsageError("Force requires a port 1-65535 and -tcp or -udp")
@@ -285,7 +321,20 @@ def run(argv):
     if args.operation == "summary":
         for proto in ("tcp", "udp"):
             print(f"{proto} {len({row.port for row in rows if row.protocol == proto})}")
-    else:
+    elif args.check is not None:
         for row in rows:
             print(row.line())
+    else:
+        destinations = managed_listeners(rows) if args.format != "full" else {}
+        records = []
+        for row in rows:
+            record = report_row(row)
+            if row.protocol == "tcp":
+                matches = {destinations[key] for pid in owner_pids(row)
+                           if (key := (row.address, row.port, pid)) in destinations}
+                if len(matches) == 1:
+                    record.update(name="30na-tunnel", destination=matches.pop())
+            records.append(record)
+        render(records, args.format, compact_row,
+               lambda row: Endpoint(**{key: row[key] for key in Endpoint.__dataclass_fields__}).line())
     return 0

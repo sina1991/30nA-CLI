@@ -262,11 +262,12 @@ class Snapshot:
                 counts = {"tcp": set(), "udp": set()}
                 for line in rows:
                     words = line.split()
-                    if len(words) < 6 or words[0] not in counts or not words[3].startswith("port="):
+                    if not words or words[0] not in counts:
                         return
                     try:
-                        number = int(words[3][5:])
-                    except ValueError:
+                        number = int(words[3][5:] if len(words) >= 6 and words[3].startswith("port=")
+                                     else words[2].rsplit(":", 1)[1])
+                    except (IndexError, ValueError):
                         return
                     if not 1 <= number <= 65535:
                         return
@@ -546,7 +547,9 @@ class Dashboard:
             rows += [f'{snap.tunnels["ready"]}/{snap.tunnels["starting"]}/{snap.tunnels["failed"]}']
             for line in snap.tunnel_rows:
                 words = line.split()
-                if len(words) >= 5:
+                if line.startswith("30na-tunnel "):
+                    rows.append(line)
+                elif len(words) >= 5:
                     state = next((v[6:] for v in words if v.startswith("state=")), "?")
                     remote = next((v[10:] for v in words if v.startswith("remote_id=")), "?")
                     local_ep = next((v[6:] for v in words if v.startswith("local=")), "")
@@ -572,7 +575,10 @@ class Dashboard:
             rows += [f'{snap.ports["tcp"]}/{snap.ports["udp"]} distinct ports']
             for line in snap.port_rows:
                 words = line.split()
-                rows.append(f"{words[0]} {words[3][5:]} {words[4][5:]}")
+                if len(words) >= 6 and words[3].startswith("port="):
+                    rows.append(f"{words[0]} {words[3][5:]} {words[4][5:]}")
+                else:
+                    rows.append(line)
         if self.show_system_services:
             rows += ["ALL ACTIVE SYSTEM UNITS"]
             rows += snap.services if snap.services else (["None"] if snap.services == [] else ["Unknown"])

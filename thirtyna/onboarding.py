@@ -182,7 +182,7 @@ if test -e "$launcher"; then
     fi
 fi
 echo "INSTALLING_REVISION $requested"
-bash "$work/install.sh" </dev/null
+THIRTYNA_REMOTE_INSTALL=1 bash "$work/install.sh" </dev/null
 installed=$(readlink -f "$launcher")
 test "$(cat "$(dirname "$installed")/.revision")" = "$requested"
 "$launcher" -help >/dev/null
