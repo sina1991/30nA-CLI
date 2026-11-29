@@ -126,7 +126,7 @@ prepare_web() (
     set -e
     umask 077
     local config=/etc/30na/web unit=/etc/systemd/system/30na-web.service
-    local port=${THIRTYNA_WEB_PORT:-} address names work response attempt
+    local port=${THIRTYNA_WEB_PORT:-} address names work response attempt public_ip interface_ips panel_ip
     if [[ -z $port && -f $unit ]]; then
         port=$(sed -n 's/^Environment=THIRTYNA_WEB_PORT=//p' "$unit")
     fi
@@ -141,20 +141,41 @@ prepare_web() (
         openssl rand -hex 32 > "$work/password"
         mv -- "$work/password" "$config/password"
     fi
-    if [[ ! -f "$config/cert.pem" && ! -f "$config/key.pem" ]]; then
+    interface_ips=$(hostname -I || true)
+    public_ip=$("$python_bin" - "${THIRTYNA_WEB_PUBLIC_IP:-}" "$interface_ips" <<'PYIP'
+from ipaddress import IPv4Address
+import sys
+
+if sys.argv[1]:
+    print(IPv4Address(sys.argv[1]))
+else:
+    for value in sys.argv[2].split():
+        try:
+            address = IPv4Address(value)
+        except ValueError:
+            continue
+        if address.is_global and not address.is_multicast:
+            print(address)
+            break
+PYIP
+    )
+    panel_ip=${public_ip:-127.0.0.1}
+    if [[ ! -s "$config/cert.pem" || ! -s "$config/key.pem" ]]; then
         names=IP:127.0.0.1
-        for address in $(hostname -I); do
+        for address in $interface_ips; do
             [[ $address =~ ^[0-9.]+$ ]] && names+=,IP:"$address"
         done
-        if [[ -n ${THIRTYNA_WEB_PUBLIC_IP:-} ]]; then
-            "$python_bin" -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$THIRTYNA_WEB_PUBLIC_IP"
-            names+=,IP:"$THIRTYNA_WEB_PUBLIC_IP"
+        if [[ -n $public_ip ]]; then
+            names+=,IP:"$public_ip"
         fi
         openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 \
             -subj /CN=30na-web -addext "subjectAltName=$names" \
             -keyout "$work/key.pem" -out "$work/cert.pem" >/dev/null 2>&1
         mv -- "$work/key.pem" "$config/key.pem"
         mv -- "$work/cert.pem" "$config/cert.pem"
+        echo "TLS: Generated a self-signed certificate."
+    else
+        echo "TLS: Using the existing certificate and key."
     fi
     chmod 600 "$config/password" "$config/key.pem" "$config/cert.pem"
     local pin
@@ -190,7 +211,11 @@ EOF
         sleep 1
     done
     [[ $response == 401 ]] && systemctl is-active --quiet 30na-web.service || fail "Web Panel failed to listen on port $port. Check journalctl -u 30na-web.service."
-    echo "Web Panel ready on HTTPS port $port (user: admin). Password: $config/password"
+    echo "Web Panel URL: https://$panel_ip:$port/"
+    if [[ -z $public_ip ]]; then
+        echo "No public IPv4 found on the interfaces. For NAT, set THIRTYNA_WEB_PUBLIC_IP to the inbound address."
+    fi
+    echo "Web Panel login: admin (password file: $config/password)"
     openssl x509 -in "$config/cert.pem" -noout -fingerprint -sha256
 )
 
