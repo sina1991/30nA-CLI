@@ -125,7 +125,7 @@ bootstrap_checkout() {
 main() {
     platform_setup
     local src prefix dest release revision
-    local -a packages=(git ca-certificates python3 python3-tk libpython3-stdlib openssh-client iproute2 nano ncurses-base xauth)
+    local -a packages=(git ca-certificates curl python3 python3-tk libpython3-stdlib openssh-client iproute2 nano ncurses-base xauth)
     src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
     if [[ ${1:-} == --bootstrap ]]; then
         [[ $# == 1 && $EUID == 0 ]] || fail "--bootstrap requires root and no additional arguments."
@@ -170,6 +170,11 @@ main() {
     PYTHONDONTWRITEBYTECODE=1 "$release/30na" -help >/dev/null
     ln -s -- "$release/30na" "$release/launcher"
     mv -Tf -- "$release/launcher" "$prefix/bin/30na"
+    if [[ ${INSTALL_DEPS:-1} == 1 && $prefix == /usr/local ]]; then
+        local telegram_check=-install-check
+        [[ ${THIRTYNA_REMOTE_INSTALL:-0} != 1 ]] || telegram_check=-remote-install-check
+        "$prefix/bin/30na" -telegram "$telegram_check" || echo "Telegram Bot setup incomplete." >&2
+    fi
     echo "Installed $prefix/bin/30na using $python_bin."
     [[ ! -f "$release/.revision" ]] || echo "Revision: $(cat "$release/.revision")"
     if [[ -z ${DISPLAY:-} ]]; then
