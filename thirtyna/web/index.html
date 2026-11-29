@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>30na Console</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<aside>
+  <a class="brand" href="/">30nA<span> Console</span></a>
+  <nav id="nav" aria-label="Server sections"></nav>
+</aside>
+<main>
+  <header><div><p id="host"></p><h1 id="title">Dashboard</h1></div><button id="refresh">Refresh</button></header>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section id="content" aria-label="Server data"></section>
+  <pre id="result" hidden></pre>
+</main>
+<dialog id="dialog">
+  <form id="form">
+    <h2 id="form-title"></h2>
+    <p id="form-description"></p>
+    <div id="fields"></div>
+    <div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary" type="submit">Apply</button></div>
+  </form>
+</dialog>
+</body>
+</html>

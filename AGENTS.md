@@ -57,3 +57,12 @@ Installer bootstrap (`install.sh --bootstrap`) uses clean official main checkout
 Proxy Profile Test Agent uses thirtyna/agents/test.py, thirtyna/vless_test.py and tests/test_vless_test.py. Share-link conversion also uses thirtyna/profile_links.py and tests/test_profile_links.py. Preserve private input/configuration handling, owned-client cleanup, SOCKS-only curl requests and credential-free summary reports. Host probes are outside the first Test Agent scope.
 
 Profile history uses thirtyna/test_history.py and tests/test_test_history.py. Keep stable hashed identities, transactional/idempotent observations, download-size cohorts, minimum-batch thresholds and atomic catalog exports.
+
+Web Panel: read `docs/WEB_PANEL_GUIDE.md`, `thirtyna/agents/web.py`,
+`thirtyna/web/server.py`, and `tests/test_web.py`. Standard root Ubuntu
+installation enables a local HTTPS console on each host, including remote
+Host onboarding. Preserve per-VPS credentials, the exact CLI operation
+mapping, authentication on every endpoint, same-origin write protection,
+POST-only writes, and bounded command execution. Render server content as
+text in the browser. Validate public access and real writes only against an
+isolated VPS approved for testing.
