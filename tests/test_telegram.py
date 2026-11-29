@@ -51,3 +51,17 @@ class TelegramInstallTests(unittest.TestCase):
             primary.touch()
             with patch.object(telegram.Path, "home", return_value=home):
                 self.assertEqual(telegram.config_path(), primary)
+
+    def test_installer_protects_existing_config_without_rewriting_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "bot-config.txt"
+            content = "BOT_TOKEN=1:dummy\nOWNER_ID=42\n"
+            path.write_text(content)
+            path.chmod(0o644)
+            self.assertEqual(telegram.load_config(path, prepare=True), ("1:dummy", 42, (18443,)))
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.read_text(), content)
+            alias = path.with_name("alias.txt")
+            alias.symlink_to(path)
+            with self.assertRaises(OSError):
+                telegram.load_config(alias, prepare=True)

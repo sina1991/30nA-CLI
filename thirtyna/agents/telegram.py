@@ -24,11 +24,16 @@ class TelegramError(RuntimeError):
     pass
 
 
-def load_config(path):
-    with path.open(encoding="utf-8") as stream:
+def load_config(path, *, prepare=False):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, encoding="utf-8") as stream:
         info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-            raise TelegramError("bot-config.txt must be owned by the current user and private.")
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+            raise TelegramError("bot-config.txt must be an owned regular file with one link.")
+        if prepare:
+            os.fchmod(stream.fileno(), 0o600)
+        elif info.st_mode & 0o077:
+            raise TelegramError("bot-config.txt must be private.")
         values = {}
         for line in stream:
             line = line.strip()
@@ -116,7 +121,7 @@ def config_path():
 def setup(remote):
     path = config_path()
     try:
-        token, owner, ports = load_config(path)
+        token, owner, ports = load_config(path, prepare=True)
     except FileNotFoundError:
         token, owner, ports = None, None, (18443,)
     try:
