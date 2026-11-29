@@ -40,3 +40,14 @@ class TelegramInstallTests(unittest.TestCase):
             path.chmod(0o644)
             with self.assertRaises(telegram.TelegramError):
                 telegram.load_config(path)
+
+    def test_home_config_takes_precedence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            legacy = home / "iranVps/tgbot/bot-config.txt"
+            legacy.parent.mkdir(parents=True)
+            legacy.touch()
+            primary = home / "bot-config.txt"
+            primary.touch()
+            with patch.object(telegram.Path, "home", return_value=home):
+                self.assertEqual(telegram.config_path(), primary)

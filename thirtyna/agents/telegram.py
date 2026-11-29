@@ -104,9 +104,10 @@ def validate(port, token, owner):
 
 
 def config_path():
-    # Recognize the configuration already used by the prototype on either VPS.
-    for path in (CONFIG, Path.home() / "iranVps/tgbot/bot-config.txt",
-                 Path.home() / "xVps/tgbot/bot-config.txt"):
+    # Prefer the operator home, beside the management keys.
+    home = Path.home()
+    for path in (home / "bot-config.txt", CONFIG, home / "iranVps/tgbot/bot-config.txt",
+                 home / "xVps/tgbot/bot-config.txt"):
         if path.is_file():
             return path
     return CONFIG
