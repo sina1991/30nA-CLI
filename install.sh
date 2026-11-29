@@ -122,19 +122,46 @@ bootstrap_checkout() {
     fi
 }
 
+select_web_port() {
+    "$python_bin" - "$1" "$2" <<'PYPORT'
+import socket
+import sys
+
+preferred = int(sys.argv[1])
+candidates = (preferred,) if sys.argv[2] == "strict" else range(8443, 8544)
+for port in candidates:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        try:
+            listener.bind(("0.0.0.0", port))
+        except OSError:
+            continue
+        print(port)
+        break
+else:
+    sys.exit("No available web panel port among the requested candidates.")
+PYPORT
+}
+
 prepare_web() (
     set -e
     umask 077
     local config=/etc/30na/web unit=/etc/systemd/system/30na-web.service
-    local port=${THIRTYNA_WEB_PORT:-} address names work response attempt public_ip interface_ips panel_ip
-    if [[ -z $port && -f $unit ]]; then
-        port=$(sed -n 's/^Environment=THIRTYNA_WEB_PORT=//p' "$unit")
-    fi
-    port=${port:-8443}
-    [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || fail "Invalid THIRTYNA_WEB_PORT."
+    local port=${THIRTYNA_WEB_PORT:-} previous= address names work response attempt public_ip interface_ips panel_ip
     install -d -m 0700 -- "$config"
     exec 9>"$config/.install.lock"
     flock -x 9
+    if [[ -f $unit ]]; then
+        previous=$(sed -n 's/^Environment=THIRTYNA_WEB_PORT=//p' "$unit")
+    fi
+    port=${port:-${previous:-8443}}
+    [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || fail "Invalid THIRTYNA_WEB_PORT."
+    if [[ $port != "$previous" ]] || ! systemctl is-active --quiet 30na-web.service; then
+        if [[ -n ${THIRTYNA_WEB_PORT:-} || -n $previous ]]; then
+            select_web_port "$port" strict >/dev/null || fail "Requested Web Panel port $port is unavailable."
+        else
+            port=$(select_web_port 8443 auto) || fail "Set THIRTYNA_WEB_PORT to an available port."
+        fi
+    fi
     work=$(mktemp -d "$config/.install.XXXXXXXX")
     trap 'rm -rf -- "$work"' EXIT
     if [[ ! -e "$config/password" ]]; then
