@@ -215,5 +215,5 @@ def run():
     password = (CONFIG / "password").read_bytes().strip()
     if not re.fullmatch(rb"[0-9a-f]{64}", password):
         raise RuntimeError("Invalid web panel password file.")
-    with Server(("0.0.0.0", int(os.environ.get("THIRTYNA_WEB_PORT", "8443"))), context, password) as server:
+    with Server(("0.0.0.0", int(os.environ.get("THIRTYNA_WEB_PORT", "9443"))), context, password) as server:
         server.serve_forever()

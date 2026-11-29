@@ -128,7 +128,7 @@ import socket
 import sys
 
 preferred = int(sys.argv[1])
-candidates = (preferred,) if sys.argv[2] == "strict" else range(8443, 8544)
+candidates = (preferred,) if sys.argv[2] == "strict" else range(9443, 9544)
 for port in candidates:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         try:
@@ -153,13 +153,13 @@ prepare_web() (
     if [[ -f $unit ]]; then
         previous=$(sed -n 's/^Environment=THIRTYNA_WEB_PORT=//p' "$unit")
     fi
-    port=${port:-${previous:-8443}}
+    port=${port:-${previous:-9443}}
     [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || fail "Invalid THIRTYNA_WEB_PORT."
     if [[ $port != "$previous" ]] || ! systemctl is-active --quiet 30na-web.service; then
         if [[ -n ${THIRTYNA_WEB_PORT:-} || -n $previous ]]; then
             select_web_port "$port" strict >/dev/null || fail "Requested Web Panel port $port is unavailable."
         else
-            port=$(select_web_port 8443 auto) || fail "Set THIRTYNA_WEB_PORT to an available port."
+            port=$(select_web_port 9443 auto) || fail "Set THIRTYNA_WEB_PORT to an available port."
         fi
     fi
     work=$(mktemp -d "$config/.install.XXXXXXXX")
