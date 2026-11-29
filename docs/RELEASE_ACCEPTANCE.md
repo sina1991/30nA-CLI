@@ -27,3 +27,9 @@ New agents: start with [AGENTS.md](../AGENTS.md). Do not reload complete chat hi
 ## Operator smoke test, 2026-11-27
 
 Six VLESS/REALITY profiles traversed public listeners on the Iran controller and separate persistent SSH Forward tunnels to the UK host. The standalone Xray and curl check returned the expected UK egress from IPinfo in all six cases: TCP with Vision, TCP without Flow, gRPC, and XHTTP packet-up, stream-up and stream-one. The operator reported that all profiles also returned an IP on Windows, with intermittent availability. This evidence is a connectivity sample, not an uptime measurement. XHTTP and IPinfo acceptance are not built into the rc.8 Test Agent.
+
+
+## Telegram and web panel
+
+- [PR #29](https://github.com/sina1991/30nA-CLI/pull/29) passed Linux CI. The operator confirmed Telegram polling via a managed SSH relay and the separate address fields on the Iran VPS.
+- For [PR #30](https://github.com/sina1991/30nA-CLI/pull/30), the operator confirmed the dashboard display on the VPS. Automated HTTPS tests cover authentication, an inventory read, a delegated write, and rejection of cross-origin requests. This evidence does not cover every live write operation.

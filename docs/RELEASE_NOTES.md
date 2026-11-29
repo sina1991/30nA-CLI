@@ -1,10 +1,9 @@
-# 30nA-CLI v1.0.0-rc.8
+# 30nA-CLI v1.0.0-rc.9
 
-This release candidate organizes the installation, rebuild, host, tunnel and profile testing guides. Runtime commands and supported platforms are unchanged from rc.7.
+- Each standard root Ubuntu installation starts an authenticated HTTPS panel for its own VPS. The installer prints its URL and provisions a self-signed TLS certificate and a per-server password on first use.
+- New panels select an available port starting at 9443. Existing panels retain their configured port unless the installer is given an explicit replacement.
+- The dashboard shows registered hosts, ready tunnels, listeners, active services, and Telegram status. Dedicated pages expose the supported host, tunnel, service, and Telegram service operations.
+- Telegram adds owner-only inline menus, readable reports, and an IP view that distinguishes assigned addresses, observed internet egress, and the Telegram route.
+- Tunnel and port lists default to compact output. Use `-FULL` for the previous diagnostic format and `-json` for structured records.
 
-- Ubuntu bootstrap follows official main. To install this exact release, check out the tag and run the bundled installer.
-- Host enrollment verifies SSH access. Use the numbered inventory when selecting a destination for a managed tunnel.
-- The profile benchmark supports VLESS, VMess, Trojan and Shadowsocks with compatible RAW/TCP, WebSocket and gRPC settings. Reports and rolling classifications are stored locally.
-- An operator-run check returned the expected UK egress IP for six VLESS/REALITY variants, including three XHTTP modes. The check used a separate script and is not a benchmark feature in this release. The operator reported intermittent connectivity on Windows. See [acceptance evidence](RELEASE_ACCEPTANCE.md).
-
-Start with the [documentation index](../README.md).
+See the [web panel guide](WEB_PANEL_GUIDE.md), [CLI guide](CLI_USER_GUIDE.md), and [acceptance evidence](RELEASE_ACCEPTANCE.md). To install this exact release, check out its tag and run `bash install.sh`. Bootstrap follows `main`.

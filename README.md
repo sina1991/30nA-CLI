@@ -57,3 +57,7 @@ clear
 clear
 30na -test -all
 ```
+
+## پنل وب هر VPS
+
+[نصب خودکار، ورود، عملیات و عیب‌یابی پنل وب](docs/WEB_PANEL_GUIDE.md)
