@@ -126,6 +126,16 @@ def ask(question, default=""):
         return default
 
 
+def confirm(question):
+    while True:
+        answer = ask(question).casefold()
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("", "n", "no"):
+            return False
+        print("Enter y or n.", flush=True)
+
+
 def suggest_port(preferred):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         try:
@@ -169,7 +179,8 @@ def provision_tunnel(preferred):
         print(f"Local port {preferred} is busy. Suggested free port: {port}.")
     else:
         print(f"Local port {port} is available.")
-    if ask(f"Create SSH tunnel via {host} on 127.0.0.1:{port}? [y/N] ").lower() not in ("y", "yes"):
+    if not confirm(f"Create SSH tunnel via {host} on 127.0.0.1:{port}? [y/N] "):
+        print("Telegram SSH tunnel creation declined.", flush=True)
         return None
     unit = (
         "[Unit]\nDescription=30na Telegram SSH tunnel\nAfter=network-online.target\n"
@@ -188,10 +199,15 @@ def setup(remote):
     interactive = not remote and sys.stdin.isatty()
     question = "Do you want to start Telegram Bot on this VPS? [y/N] "
     if interactive:
-        selected = ask(question).lower() in ("y", "yes")
+        selected = confirm(question)
     else:
         print(question + "n")
         selected = False
+
+    if selected:
+        print("Telegram setup accepted. Checking local configuration.", flush=True)
+    else:
+        print("Telegram Bot startup skipped.", flush=True)
 
     path = config_path()
     try:
@@ -208,6 +224,7 @@ def setup(remote):
     if os.geteuid() != 0 or not Path("/usr/local/bin/30na").is_file():
         raise TelegramError("Automatic service setup requires a root installation in /usr/local.")
 
+    print("Checking Telegram Bot API over direct HTTPS and configured tunnels.", flush=True)
     provisioned_port = None
     try:
         try:

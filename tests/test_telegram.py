@@ -105,3 +105,10 @@ class TelegramInstallTests(unittest.TestCase):
             tunnel.assert_called_once_with(18443)
             validate.assert_called_once_with(19443, "1:dummy", 42)
             self.assertIn("THIRTYNA_TELEGRAM_TUNNEL_PORT=19443", enable.call_args.args[1])
+
+    def test_confirmation_retries_invalid_input(self):
+        with patch("builtins.input", side_effect=["wrong", " Y "]) as prompt:
+            self.assertTrue(telegram.confirm("Start? "))
+            self.assertEqual(prompt.call_count, 2)
+        with patch("builtins.input", side_effect=EOFError):
+            self.assertFalse(telegram.confirm("Start? "))

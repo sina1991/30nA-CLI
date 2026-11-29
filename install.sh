@@ -173,7 +173,11 @@ main() {
     if [[ ${INSTALL_DEPS:-1} == 1 && $prefix == /usr/local ]]; then
         local telegram_check=-install-check
         [[ ${THIRTYNA_REMOTE_INSTALL:-0} != 1 ]] || telegram_check=-remote-install-check
-        "$prefix/bin/30na" -telegram "$telegram_check" || echo "Telegram Bot setup incomplete." >&2
+        if [[ $telegram_check == -install-check && -t 0 ]]; then
+            "$prefix/bin/30na" -telegram "$telegram_check" </dev/tty || echo "Telegram Bot setup incomplete." >&2
+        else
+            "$prefix/bin/30na" -telegram "$telegram_check" || echo "Telegram Bot setup incomplete." >&2
+        fi
     fi
     echo "Installed $prefix/bin/30na using $python_bin."
     [[ ! -f "$release/.revision" ]] || echo "Revision: $(cat "$release/.revision")"
