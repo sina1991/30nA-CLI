@@ -13,6 +13,8 @@ import time
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, build_opener
 
+from thirtyna.telegram_menu import Menu
+
 SWITCH = "-telegram"
 NAME = "Telegram Bot and connection check"
 HOST = "api.telegram.org"
@@ -271,24 +273,16 @@ def public_ip():
 
 
 def poll(token, owner, routes):
+    menu = Menu(request, token, owner, routes, public_ip, label)
     offset = 0
     route_index = 0
     while True:
         port = routes[route_index]
         try:
             updates = request(port, "getUpdates", token, offset=offset, timeout=25,
-                              allowed_updates='["message"]')
+                              allowed_updates='["message","callback_query"]')
             for update in updates:
-                message = update.get("message", {})
-                chat = message.get("chat", {})
-                if (chat.get("type") == "private" and chat.get("id") == owner
-                        and message.get("from", {}).get("id") == owner):
-                    command = message.get("text", "").strip()
-                    if command == "/ip":
-                        request(port, "sendMessage", token, chat_id=owner, text=public_ip())
-                    if command in ("/start", "/menu"):
-                        request(port, "sendMessage", token, chat_id=owner,
-                                text=f"{socket.gethostname()} · {label(port)}\n/ip")
+                menu.handle(port, update)
                 offset = update["update_id"] + 1
         except TelegramError as exc:
             if str(exc) in ("Telegram HTTP 401.", "Telegram HTTP 404.", "Telegram HTTP 409."):
