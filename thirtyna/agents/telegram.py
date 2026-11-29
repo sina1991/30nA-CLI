@@ -18,6 +18,7 @@ NAME = "Telegram Bot and connection check"
 HOST = "api.telegram.org"
 CONFIG = Path("/etc/30na/bot-config.txt")
 UNIT = Path("/etc/systemd/system/30na-telegram.service")
+TUNNEL_UNIT = UNIT.with_name("30na-telegram-tunnel.service")
 
 
 class TelegramError(RuntimeError):
@@ -118,55 +119,128 @@ def config_path():
     return CONFIG
 
 
+def ask(question, default=""):
+    try:
+        return input(question).strip() or default
+    except EOFError:
+        return default
+
+
+def suggest_port(preferred):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        try:
+            listener.bind(("127.0.0.1", preferred))
+        except OSError:
+            listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def systemctl(*args):
+    result = subprocess.run(["systemctl", *args], timeout=25)
+    if result.returncode:
+        raise TelegramError("systemctl failed: " + " ".join(args))
+
+
+def remove_unit(path):
+    try:
+        systemctl("disable", "--now", path.name)
+    finally:
+        path.unlink(missing_ok=True)
+        systemctl("daemon-reload")
+
+
+def enable_unit(path, contents):
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(contents)
+    try:
+        systemctl("daemon-reload")
+        systemctl("enable", "--now", path.name)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        remove_unit(path)
+        raise
+
+
+def provision_tunnel(preferred):
+    host = ask("SSH relay hostname: ")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", host):
+        raise TelegramError("Enter a valid SSH relay hostname.")
+    port = suggest_port(preferred)
+    if port != preferred:
+        print(f"Local port {preferred} is busy. Suggested free port: {port}.")
+    else:
+        print(f"Local port {port} is available.")
+    if ask(f"Create SSH tunnel via {host} on 127.0.0.1:{port}? [y/N] ").lower() not in ("y", "yes"):
+        return None
+    unit = (
+        "[Unit]\nDescription=30na Telegram SSH tunnel\nAfter=network-online.target\n"
+        "Wants=network-online.target\n\n[Service]\nType=simple\n"
+        "ExecStart=/usr/bin/ssh -NT -o BatchMode=yes -o StrictHostKeyChecking=yes "
+        "-o ExitOnForwardFailure=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 "
+        "-o ServerAliveCountMax=3 -o ControlPath=none "
+        f"-L 127.0.0.1:{port}:{HOST}:443 root@{host}\n"
+        "Restart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n"
+    )
+    enable_unit(TUNNEL_UNIT, unit)
+    return port
+
+
 def setup(remote):
+    interactive = not remote and sys.stdin.isatty()
+    question = "Do you want to start Telegram Bot on this VPS? [y/N] "
+    if interactive:
+        selected = ask(question).lower() in ("y", "yes")
+    else:
+        print(question + "n")
+        selected = False
+
     path = config_path()
     try:
         token, owner, ports = load_config(path, prepare=True)
     except FileNotFoundError:
-        token, owner, ports = None, None, (18443,)
-    try:
-        port = probe((None, *ports))
-        print(f"Telegram Bot API reachable via {label(port)}.")
-    except TelegramError as exc:
-        print(exc)
+        if selected:
+            raise TelegramError(f"Telegram credentials not configured ({path}).") from None
         return
-    if token:
-        try:
-            validate(port, token, owner)
-            print("Telegram Bot API token and private chat ID validated.")
-        except TelegramError as exc:
-            print(f"Telegram credentials not validated: {exc}")
-            return
-    else:
-        print(f"Telegram credentials not configured ({path}).")
-    if remote or not sys.stdin.isatty():
-        print("Do you want to start Telegram Bot on this VPS? [y/N] n")
+    if not selected:
         return
     if UNIT.exists():
         print("Telegram Bot service is already configured on this VPS.")
         return
-    try:
-        answer = input("Do you want to start Telegram Bot on this VPS? [y/N] ")
-    except EOFError:
-        return
-    if answer.strip().lower() not in ("y", "yes"):
-        return
-    if not token:
-        raise TelegramError("Configure BOT_TOKEN and OWNER_ID before starting the bot.")
     if os.geteuid() != 0 or not Path("/usr/local/bin/30na").is_file():
         raise TelegramError("Automatic service setup requires a root installation in /usr/local.")
-    unit = (
-        "[Unit]\nDescription=30na Telegram Bot\nAfter=network-online.target\n"
-        "Wants=network-online.target\n\n[Service]\nType=simple\n"
-        "ExecStart=/usr/local/bin/30na -telegram -run\nRestart=on-failure\n"
-        "RestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n"
-    )
-    with UNIT.open("x", encoding="utf-8") as stream:
-        stream.write(unit)
-    for args in (("daemon-reload",), ("enable", "--now", UNIT.name)):
-        result = subprocess.run(["systemctl", *args], timeout=25)
-        if result.returncode:
-            raise TelegramError("Telegram service setup failed; inspect it with systemctl.")
+
+    provisioned_port = None
+    try:
+        try:
+            port = probe((None, *ports))
+        except TelegramError:
+            print("Direct HTTPS and configured tunnels are unavailable.")
+            provisioned_port = provision_tunnel(ports[0] if ports else 18443)
+            if provisioned_port is None:
+                return
+            for attempt in range(3):
+                try:
+                    port = probe((provisioned_port,))
+                    break
+                except TelegramError:
+                    if attempt == 2:
+                        raise TelegramError(f"New tunnel failed. Check SSH access to the relay and journalctl -u {TUNNEL_UNIT.name}.") from None
+                    time.sleep(1)
+        print(f"Telegram Bot API reachable via {label(port)}.")
+        validate(port, token, owner)
+        print("Telegram Bot API token and private chat ID validated.")
+        dependency = f"After={TUNNEL_UNIT.name}\n" if provisioned_port else ""
+        environment = f"Environment=THIRTYNA_TELEGRAM_TUNNEL_PORT={provisioned_port}\n" if provisioned_port else ""
+        unit = (
+            "[Unit]\nDescription=30na Telegram Bot\nAfter=network-online.target\n"
+            f"Wants=network-online.target\n{dependency}\n[Service]\nType=simple\n"
+            f"{environment}ExecStart=/usr/local/bin/30na -telegram -run\nRestart=on-failure\n"
+            "RestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n"
+        )
+        enable_unit(UNIT, unit)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        if provisioned_port:
+            remove_unit(TUNNEL_UNIT)
+        raise
     print("Telegram Bot service started on this VPS.")
 
 
@@ -222,7 +296,9 @@ def run(argv):
     elif args.run:
         token, owner, ports = load_config(config_path())
         try:
-            poll(token, owner, (None, *ports))
+            managed_port = os.environ.get("THIRTYNA_TELEGRAM_TUNNEL_PORT")
+            routes = (*ports, int(managed_port)) if managed_port else ports
+            poll(token, owner, (None, *dict.fromkeys(routes)))
         except KeyboardInterrupt:
             return
     else:

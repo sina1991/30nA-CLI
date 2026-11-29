@@ -23,12 +23,12 @@ class TelegramInstallTests(unittest.TestCase):
     @patch.object(telegram, "load_config", return_value=("1:dummy", 42, (18443,)))
     @patch("builtins.input", side_effect=AssertionError("remote must not prompt"))
     @patch.object(telegram.subprocess, "run", side_effect=AssertionError("remote must not start"))
-    def test_remote_install_validates_without_starting(self, run, prompt, load, probe, validate):
+    def test_remote_install_defaults_to_no_without_probing(self, run, prompt, load, probe, validate):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             telegram.setup(remote=True)
-        validate.assert_called_once_with(18443, "1:dummy", 42)
-        self.assertIn("SSH tunnel", output.getvalue())
+        validate.assert_not_called()
+        probe.assert_not_called()
         self.assertIn("[y/N] n", output.getvalue())
 
     def test_existing_private_config(self):
@@ -65,3 +65,43 @@ class TelegramInstallTests(unittest.TestCase):
             alias.symlink_to(path)
             with self.assertRaises(OSError):
                 telegram.load_config(alias, prepare=True)
+
+    def test_occupied_port_gets_an_available_suggestion(self):
+        with telegram.socket.socket() as occupied:
+            occupied.bind(("127.0.0.1", 0))
+            port = occupied.getsockname()[1]
+            self.assertNotEqual(telegram.suggest_port(port), port)
+
+    def test_tunnel_creation_requires_confirmation(self):
+        with patch.object(telegram, "ask", side_effect=["x.example.test", "n"]), \
+                patch.object(telegram, "suggest_port", return_value=19443), \
+                patch.object(telegram, "enable_unit") as enable:
+            self.assertIsNone(telegram.provision_tunnel(18443))
+            enable.assert_not_called()
+        with patch.object(telegram, "ask", side_effect=["x.example.test", "y"]), \
+                patch.object(telegram, "suggest_port", return_value=19443), \
+                patch.object(telegram, "enable_unit") as enable:
+            self.assertEqual(telegram.provision_tunnel(18443), 19443)
+            self.assertIn("127.0.0.1:19443:api.telegram.org:443", enable.call_args.args[1])
+
+    def test_start_consent_precedes_probe_and_tunnel_creation(self):
+        with patch.object(telegram.sys.stdin, "isatty", return_value=True), \
+                patch.object(telegram, "ask", return_value="y") as ask, \
+                patch.object(telegram, "load_config", return_value=("1:dummy", 42, (18443,))), \
+                patch.object(telegram.Path, "exists", return_value=False), \
+                patch.object(telegram.Path, "is_file", return_value=True), \
+                patch.object(telegram.os, "geteuid", return_value=0), \
+                patch.object(telegram, "provision_tunnel", return_value=19443) as tunnel, \
+                patch.object(telegram, "validate") as validate, \
+                patch.object(telegram, "enable_unit") as enable:
+            def probe(routes):
+                ask.assert_called_once()
+                if routes[0] is None:
+                    raise telegram.TelegramError("offline")
+                return routes[0]
+
+            with patch.object(telegram, "probe", side_effect=probe):
+                telegram.setup(remote=False)
+            tunnel.assert_called_once_with(18443)
+            validate.assert_called_once_with(19443, "1:dummy", 42)
+            self.assertIn("THIRTYNA_TELEGRAM_TUNNEL_PORT=19443", enable.call_args.args[1])
