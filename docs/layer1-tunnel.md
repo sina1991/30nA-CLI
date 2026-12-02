@@ -14,8 +14,11 @@ clear
 30na -tunnel -forward -localhost -id 1 -local-port 8080 -remote-ip 192.0.2.10 -remote-port 443
 30na -tunnel -reverse -local-port 8080 -remote-domain ssh.example.test -remote-port 443
 30na -tunnel -list
+30na -tunnel -list -ids
 30na -tunnel -stop -id TUNNEL_ID
 ```
+
+Use `-list -ids` for the compact report with a tunnel ID on each row. Use that ID with lifecycle commands such as `-stop -id TUNNEL_ID`.
 
 Local is always ID 1. For new numbered endpoint syntax, both modes listen on Local Port and target Remote loopback:Remote Port. Forward retains the worker; Reverse launches its dedicated systemd unit on Remote with a scoped local SSH account and a key generated on Remote. Default bind is loopback; explicit assigned IPv4 exposes the chosen interface. Reverse requires root, enrolled Remote, reachable Local IPv4 and SSH port 22. The legacy -target syntax and already-running worker sessions are unchanged and may use the historical opposite topology. See [two-VPS architecture](REMOTE_TUNNEL_ARCHITECTURE.md).
 

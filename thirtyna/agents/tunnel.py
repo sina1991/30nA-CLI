@@ -102,8 +102,11 @@ def run(argv):
     cli.add_argument("-id", metavar="ID", help="Local ID 1 for start; tunnel ID for stop")
     cli.add_argument("-restore", action="store_true", help="Opt in to worker-crash restoration")
     cli.add_argument("-persistent", action="store_true", help="Run numbered Forward as a boot-enabled systemd service")
+    cli.add_argument("-ids", action="store_true", help="Show tunnel IDs with -list")
     add_format_options(cli)
     args = cli.parse_args(argv)
+    if args.ids and not args.list:
+        raise UsageError("-ids requires -list")
     if args.format != "compact" and not args.list:
         raise UsageError("-FULL and -json require -list")
     if args.persistent and (not args.forward or args.remote_id is None or args.restore):
@@ -208,6 +211,10 @@ def run(argv):
     result = request(agent, operation, parameters)["value"]
     if operation == "list":
         rows = [report_row(row) for row in [*result, *persistent_forward.list_rows(), *two_vps.list_rows()]]
+        if args.ids and args.format == "compact":
+            for row in rows:
+                print(f"id={row['id']} {compact_row(row)}")
+            return 0
         render(rows, args.format, compact_row, full_row)
     elif operation == "start":
         print("id={id} pid={pid} state={state}".format(**result) +
