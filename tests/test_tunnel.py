@@ -518,5 +518,39 @@ class TunnelTests(unittest.TestCase):
         self.cli("-tunnel", "-stop", "-id", token)
 
 
+    def test_compact_listing_with_ids(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from thirtyna.agents.tunnel import run
+
+        worker = dict(id="worker-id", mode="forward", host=self.host, listen=8080,
+                      target="127.0.0.1", target_port=443, pid=123, state="ready")
+        managed = dict(remote_id=2, local="127.0.0.1", local_port=8081,
+                       host=self.host, remote_port=443, pid=124, state="ready")
+        forward = dict(managed, id="forward-id", mode="forward", engine="systemd-forward")
+        reverse = dict(managed, id="reverse-id", mode="reverse", engine="two-vps")
+        with patch("thirtyna.agents.tunnel.control", return_value={"tunnel_protocol": 2}), \
+                patch("thirtyna.agents.tunnel.request", return_value={"value": [worker]}), \
+                patch("thirtyna.persistent_forward.list_rows", return_value=[forward]), \
+                patch("thirtyna.two_vps.list_rows", return_value=[reverse]):
+            compact = StringIO()
+            with redirect_stdout(compact):
+                run(["-list"])
+            with redirect_stdout(numbered := StringIO()):
+                run(["-list", "-ids"])
+            with redirect_stdout(structured := StringIO()):
+                run(["-list", "-json"])
+        tokens = [row["id"] for row in json.loads(structured.getvalue())]
+        self.assertEqual(tokens, ["worker-id", "forward-id", "reverse-id"])
+        lines = compact.getvalue().splitlines()
+        self.assertEqual(len(lines), len(tokens))
+        self.assertTrue(all(line.startswith("30na-tunnel ") for line in lines))
+        self.assertEqual(numbered.getvalue().splitlines(),
+                         [f"id={token} {line}" for token, line in zip(tokens, lines)])
+        invalid = self.cli("-tunnel", "-stop", "-id", "worker-id", "-ids", code=2)
+        self.assertIn("-ids requires -list", invalid.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
